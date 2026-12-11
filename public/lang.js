@@ -13,7 +13,7 @@
       october september august july june may april tomorrow today arrive arrival departure check how what when
       where why which much many there here have has do does did not no need looking stay two three four
       speak speaking talk english language name`,
-    fr: `le la les un une des du de au aux et est sont je j tu il elle nous vous ils elles on ce cette ces
+    fr: `a le la les un une des du de au aux et est sont je j tu il elle nous vous ils elles on ce cette ces
       mon ma mes notre nos votre vos pour avec dans sur par pas ne n que qu qui quoi où quand comment combien
       oui non merci bonjour bonsoir salut au revoir s'il plaît voudrais aimerais souhaite peux pouvez puis
       ai avons avez ont suis sommes êtes chambre chambres nuit nuits réserver réservation personnes adultes
@@ -25,7 +25,7 @@
       möchten hätte gerne kann können könnte habe haben hat zimmer nacht nächte buchen buchung reservierung
       personen erwachsene kinder frühstück blick tage oktober september august juli juni mai april heute
       anreise abreise gut perfekt genau sprechen spreche deutsch sprache zwei drei vier name heiße`,
-    it: `il lo la gli le un una uno di da del della dei delle al alla allo ai alle dal dalla nel nella
+    it: `a il lo la gli le un una uno di da del della dei delle al alla allo ai alle dal dalla nel nella
       per con che è e non sono sei siamo ho ha abbiamo hanno mi ti ci si vi come quando dove perché anche
       ma se sì grazie prego buongiorno buonasera ciao salve vorrei posso potrei può vuole volevo
       camera camere notte notti prenotare prenotazione persone adulti bambini colazione vista giorno
@@ -33,7 +33,7 @@
       bene perfetto certo esatto va benissimo arrivederci nome mio mia nostro nostra questo questa quello
       ecco allora quanto costa quale matrimoniale doppia singola tutto tutti
       parla parlare parlo italiano lingua due tre quattro chiamo favore`,
-    es: `el la los las un una unos unas de del al y es son soy estoy está estamos yo tú usted él ella
+    es: `a el la los las un una unos unas de del al y es son soy estoy está estamos yo tú usted él ella
       nosotros mi mis nuestro nuestra su sus para con en por no que qué quién cómo cuándo dónde cuánto
       sí gracias por favor hola buenos buenas días tardes noches adiós hasta luego quiero quería quisiera
       me gustaría puedo puede podría tengo tiene tenemos hay habitación habitaciones noche reservar reserva

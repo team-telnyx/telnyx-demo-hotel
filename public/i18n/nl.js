@@ -48,7 +48,7 @@ I18N.extend({
 
     "footer.claim": "Tien hotels, zes steden, één receptie", "footer.all": "Alle hotels",
     "footer.reception": "Receptie", "footer.how": "Zo werkt het",
-    "footer.note": "Demo gebouwd met Telnyx AI Assistants · Telnyx Ultra-stemmen in expressieve modus. TelnyxHotel is een fictieve hotelketen: hotels, prijzen en beschikbaarheid zijn verzonnen.",
+    "footer.note": "Demo gebouwd met Telnyx AI Assistants · Telnyx Ultra-stemmen in expressieve modus, plus Engelse (India) stemmen die Telnyx zelf host. TelnyxHotel is een fictieve hotelketen: hotels, prijzen en beschikbaarheid zijn verzonnen.",
 
     "widget.launcher": "Praat met de receptie", "widget.subtitle": "Receptie", "widget.minimise": "Minimaliseren",
     "widget.live": "In gesprek met de receptie",

@@ -52,13 +52,14 @@ export async function saveContact({ guestId, lang, ip, country, ...details }) {
   const record = parseContact(details);
   const id = idFor(guestId);
   const now = new Date().toISOString();
-  const before = await db.prepare("SELECT created_at FROM contacts WHERE id = ?").bind(id).first("created_at");
+  const before = await getContact(id);
   const data = {
+    ...(before?.emailCount ? { emailed: before.emailed, emailCount: before.emailCount } : {}), // keep the follow-up history
     id, guestId, ...record,
     lang: LANGS.has(lang) ? lang : "en",
     country: countryOf(ip) || country || null,
     consentAt: now,
-    createdAt: before || now,
+    createdAt: before?.createdAt || now,
     updatedAt: now,
   };
   await db.prepare("INSERT OR REPLACE INTO contacts (id, created_at, data) VALUES (?, ?, ?)").bind(id, data.createdAt, JSON.stringify(data)).run();

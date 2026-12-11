@@ -1,6 +1,6 @@
 // ============================================================
 // TelnyxHotel virtual reception: a realtime conversation with the Telnyx AI
-// Assistant over /ws/assistant. The guest picks a language and an Ultra voice
+// Assistant over /ws/assistant. The guest picks a language and a voice
 // from the admin's shortlists (/api/concierge), saved per user in a cookie
 // (/api/prefs). Booking tools (update_booking, check_availability,
 // confirm_booking) run here, in the page; confirming sends the recap e-mail
@@ -160,7 +160,7 @@ function hideDetectedLang() {
 }
 
 // ============================================================
-// Voices (Telnyx Ultra, expressive mode)
+// Voices (Telnyx Ultra, expressive; self-hosted English (India))
 // ============================================================
 
 async function loadConcierge() {
@@ -256,13 +256,15 @@ ui.previewBtn.addEventListener("click", async () => {
       body: JSON.stringify({ text: greetingText(receptionist(v).name), voice: v.id, language: startLang }),
     });
     if (!res.ok) throw new Error(`TTS ${res.status}`);
-    previewAudio = new Audio(URL.createObjectURL(await res.blob()));
+    const blob = await res.blob();
+    if (ui.voice.disabled) return; // a call started meanwhile
+    previewAudio = new Audio(URL.createObjectURL(blob));
     await previewAudio.play();
   } catch (err) {
     console.error("Preview failed:", err);
     setStatus("status.previewError", true);
   } finally {
-    ui.previewBtn.disabled = !!call;
+    ui.previewBtn.disabled = ui.voice.disabled; // off while a call connects or runs
     ui.previewBtn.textContent = t("voice.preview");
   }
 });
@@ -300,8 +302,10 @@ async function startCall() {
     await prefsSaved;
   } catch (err) {
     console.error("Call setup failed:", err);
+    prefsSaved.catch(() => {}); // not awaited when the microphone is refused
     stream?.getTracks().forEach((tr) => tr.stop());
     ctx.close();
+    emitFlow("call_end");
     resetCallUI();
     setStatus(stream ? "status.failed" : "status.micDenied", true);
     return;
@@ -636,7 +640,10 @@ const TOOLS = {
           break;
         case "check_in":
         case "check_out":
-          parseISO(val) ? (next[k] = val) : errors.push(`${k} must be YYYY-MM-DD`);
+        {
+          const d = parseISO(val); // stored tidy, as checkAvailability echoes it
+          d ? (next[k] = Booking.toISO(d)) : errors.push(`${k} must be YYYY-MM-DD`);
+        }
           break;
         case "adults":
         case "children": {
@@ -656,8 +663,10 @@ const TOOLS = {
     // Once hotel, dates and party are known, the stay must be valid and the room must fit.
     if (next.hotel && next.check_in && next.check_out && next.adults) {
       const avail = Booking.checkAvailability(next);
-      if (!avail.ok) errors.push(...avail.errors);
-      else {
+      if (!avail.ok) {
+        errors.push(...avail.errors);
+        lastAvailability = null; // prices of the previous stay no longer apply
+      } else {
         lastAvailability = avail;
         const room = next.room_type && avail.rooms.find((r) => r.room_type === next.room_type);
         if (room && !room.available) {
@@ -729,6 +738,7 @@ const TOOLS = {
 };
 
 async function runClientTool(item) {
+  const c = call;
   let args = item.arguments;
   if (typeof args === "string") {
     try { args = args.trim() ? JSON.parse(args) : {}; } catch { args = {}; }
@@ -747,8 +757,8 @@ async function runClientTool(item) {
   emitFlow("tool_call", { name: item.name, args, ok: !failed, output });
   if (DEBUG) console.debug("tool", item.name, args, output);
 
-  if (call?.ws.readyState === WebSocket.OPEN) {
-    call.ws.send(JSON.stringify({
+  if (c && c === call && c.ws.readyState === WebSocket.OPEN) {
+    c.ws.send(JSON.stringify({
       type: "conversation.item.create",
       item: { type: "function_call_output", call_id: item.call_id, output: JSON.stringify(output) },
     }));
@@ -870,7 +880,7 @@ function renderAvailability() {
     price.className = "room-price";
     const per = document.createElement("div");
     per.className = "per-night";
-    per.innerHTML = `${eur(r.price_per_night_eur)} <small>${t("room.perNight")}</small>`;
+    per.innerHTML = `${Account.esc(eur(r.price_per_night_eur))} <small>${Account.esc(t("room.perNight"))}</small>`;
     const total = document.createElement("div");
     total.className = "room-total";
     total.textContent = r.available

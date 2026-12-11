@@ -50,7 +50,8 @@ class LocalStatement {
     const row = this.db.prepare(this.sql).get(...this.params) ?? null;
     return col ? (row?.[col] ?? null) : row;
   }
-  async run() {
+  async run() { return this.runSync(); }
+  runSync() {
     const r = this.db.prepare(this.sql).run(...this.params);
     return { results: [], meta: { changes: Number(r.changes) } };
   }
@@ -59,11 +60,13 @@ class LocalStatement {
 class LocalDb {
   constructor(sqlite) { this.sqlite = sqlite; }
   prepare(sql) { return new LocalStatement(this.sqlite, sql); }
+  // Synchronous inside the transaction: no other request's statement can run
+  // between BEGIN and COMMIT, and concurrent batches don't nest.
   async batch(stmts) {
     this.sqlite.exec("BEGIN");
     try {
       const out = [];
-      for (const s of stmts) out.push(await s.run());
+      for (const s of stmts) out.push(s.runSync());
       this.sqlite.exec("COMMIT");
       return out;
     } catch (err) {

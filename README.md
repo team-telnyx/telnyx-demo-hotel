@@ -1,7 +1,7 @@
 # TelnyxHotel: a multilingual AI voice receptionist built on Telnyx
 
 [![Release](https://img.shields.io/github/v/release/team-telnyx/telnyx-demo-hotel?color=00E3AA&label=release)](https://github.com/team-telnyx/telnyx-demo-hotel/releases)
-[![Version](https://img.shields.io/badge/version-1.4.0-00E3AA)](package.json)
+[![Version](https://img.shields.io/badge/version-1.5.0-00E3AA)](package.json)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A522.5-5FA04E?logo=nodedotjs&logoColor=white)](https://nodejs.org)
 [![Express](https://img.shields.io/badge/Express-4-000000?logo=express&logoColor=white)](https://expressjs.com)
@@ -22,7 +22,7 @@ Guests book a room by **talking to the front desk**. A Telnyx AI Assistant answe
 
 ## Features
 
-- **Booking** (`/`): hotel site with a voice concierge; the guest picks a language and a Telnyx Ultra voice, talks or types, and the page follows the spoken language.
+- **Booking** (`/`): hotel site with a voice concierge; the guest picks a language and a voice (Telnyx Ultra, or for English also an English (India) voice self-hosted by Telnyx), talks or types, and the page follows the spoken language.
 - **How it works** (`/flow.html`): animated architecture, step by step; live while a call runs in another tab.
 - **Call history** (`/history.html`): setup waterfall, conversation with per-turn latency, tool calls, events, and the guest messages each call sent.
 - **Back office** (admins): Users & access, Guest stats, AI Assistant (languages, voices, prompt, knowledge base, video avatar), E-mail, SMS / WhatsApp.
@@ -60,7 +60,7 @@ Setup prints the admin login. Sign in, open **Booking**, press *Book with your v
 
 It is safe to re-run. `-- --dry-run` shows the plan without writing anything; `-- --force` overwrites a live assistant edited in the app.
 
-The assistant: model `moonshotai/Kimi-K2.6`, Deepgram Flux transcription (automatic language), a Telnyx Ultra voice, and these tools:
+The assistant: model `moonshotai/Kimi-K2.6`, Deepgram Flux transcription (automatic language, so it follows the guest from one language to another mid-call), a Telnyx Ultra or self-hosted English (India) voice, and these tools:
 
 | Tool | Runs in | Purpose |
 |---|---|---|
@@ -84,7 +84,7 @@ Later: `npm run assistant:sync` pushes `assistant/` (`-- --pull` brings live edi
 ```mermaid
 flowchart LR
   B["Browser<br/>booking page + tools"] -- "/ws/assistant" --> S["Node server"]
-  S -- "conversation WebSocket<br/>(adds the API key)" --> A["Telnyx AI Assistant<br/>STT · LLM · Ultra TTS"]
+  S -- "conversation WebSocket<br/>(adds the API key)" --> A["Telnyx AI Assistant<br/>STT · LLM · TTS<br/>(Ultra, self-hosted en-IN)"]
   A -- "retrieval" --> K["Cloud Storage<br/>knowledge base"]
   S -- "recap" --> E["Telnyx Email"]
   S -- "Number Lookup → SMS / WhatsApp" --> M["Telnyx Messaging"]
@@ -92,7 +92,10 @@ flowchart LR
 ```
 
 - The browser talks only to the server, which opens the Telnyx [conversation WebSocket](https://developers.telnyx.com/docs/inference/ai-assistants/realtime-conversations) with the key and relays the frames.
-- The guest's language and voice are a per-user preference cookie (`/api/prefs`). Telnyx takes the voice from the assistant, so the server sets it before each call, under a lock, and only from the admin's shortlist.
+- The guest's language and voice are a per-user preference cookie (`/api/prefs`). Telnyx takes the voice from the assistant, so the server sets it before each call, under a lock, and only from the admin's shortlist, together with the languages:
+  - With several languages offered, `transcription.language` is `auto` and `voice_settings.language_voices` holds one voice per language: the guest's voice for the language they picked; for the others, a shortlisted voice of the same gender, or the default. When the guest switches language mid-call, Telnyx detects it, moves speech-to-text (the Flux language hint) to it and answers with that language's voice. Telnyx documents no way to change an open conversation from outside (`session.update` is refused after the start), so this is set before the call. If Telnyx refuses `language_voices` (4xx), the server retries once with the voice and its language only, and the call log shows the fallback.
+  - Guests (English only), or a transcription model without language detection, get the language that matches the voice instead: an `en-IN` voice gives `en` on Deepgram Flux, a French voice `fr`.
+- Allowed voices (`voices.js`, from `GET /v2/text-to-speech/voices`): every Telnyx Ultra voice (`Telnyx.Ultra.…`), and the voices self-hosted by Telnyx (`hosted: true`) that speak English (India): language `en-IN`, or English with an Indian `accent`. Any other voice is refused for previews (`/api/tts`), shortlists and calls. Expressive mode only applies to Ultra voices.
 - Booking tools run in the page; the server re-validates every booking before sending anything.
 - The server records every call (`calls.js`) for the history page.
 
@@ -165,17 +168,19 @@ CMD ["node", "server.js"]
 ## Tests
 
 ```bash
-npm test                                        # end-to-end access and isolation tests
+npm test                                        # access, isolation, voice rule and regression tests
 npm run probe:live -- https://your-deployment   # a deployed site refuses anonymous access
 ```
 
-`npm test` boots the real server on a throwaway database and checks access rules, isolation, cookies, validation and rate limits. With a key and assistant in `.env`, a few extra read-only tests run against Telnyx. The country lookup test runs once `npm run geo:update` has built the table.
+`npm test` boots the real server on a throwaway database and checks access rules, isolation, cookies, validation and rate limits (`test/security.test.js`); `test/voices.test.js` covers the voice rule, the per-call language and voice settings and the guest socket filter; `test/correctness.test.js` holds regression tests for fixed bugs. With a key and assistant in `.env`, a few extra read-only tests run against Telnyx. The country lookup test runs once `npm run geo:update` has built the table.
 
 ## Project layout
 
 ```
 server.js  auth.js   routes, Telnyx proxies, voice lock; users, sessions, access gate
 calls.js             call recorder        concierge.js   languages and voices
+voices.js            allowed Telnyx voices, speech-to-text language per voice
+guest-frames.js      the only call-socket events a guest's browser may send
 guest-stats.js geo.js  guest stats, Telnyx insights; country lookup
 contacts.js            contacts left by guests (booking page pop-up)
 contact-email.js       their follow-up e-mail: template, rendering, sending

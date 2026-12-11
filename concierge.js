@@ -1,13 +1,14 @@
 // Concierge widget settings, managed from the admin panel (/assistant.html):
-// which languages a guest can start the call in, the shortlist of Telnyx Ultra
-// voices offered per language (with a default) and the greeting per language.
+// which languages a guest can start the call in, the shortlist of voices offered
+// per language (with a default) and the greeting per language. The voices come
+// from the catalog voices.js allows (Telnyx Ultra, and self-hosted English (India)).
 // Stored as one JSON document in the settings table (key "concierge"), cached
 // for a few seconds so changes made on another instance show up.
 const KEY = "concierge";
 const TTL = 5000;
 
 // Languages the widget can offer. `name` goes into the prompt, `label` is shown
-// to guests, `match` picks the Telnyx Ultra voices of that language. The page
+// to guests, `match` picks the catalog voices of that language. The page
 // copy (public/i18n/) exists in the same six languages.
 export const LANGUAGES = {
   en: { name: "English", label: "English", match: /^en/i,
@@ -26,7 +27,7 @@ export const LANGUAGES = {
 const ALL = Object.keys(LANGUAGES);
 
 // Voices offered when an admin hasn't picked any for a language yet: the ones
-// whose description sounds like a host come first.
+// whose description sounds like a host come first, then expressive (Ultra) ones.
 const HOSPITABLE = /host|concierge|hospitab|friendly|guide|support/i;
 const MAX_VOICES = 12;
 
@@ -36,12 +37,14 @@ let loadedAt = 0;
 
 export function initConcierge(database) {
   db = database;
+  cache = null;
 }
 
 function defaultVoices(lang, catalog) {
   const list = catalog.filter((v) => LANGUAGES[lang].match.test(v.language));
   const hosts = list.filter((v) => HOSPITABLE.test(v.name));
-  return [...hosts, ...list].filter((v, i, all) => all.indexOf(v) === i).slice(0, 5).map((v) => v.id);
+  const expressive = list.filter((v) => v.expressive !== false);
+  return [...hosts, ...expressive, ...list].filter((v, i, all) => all.indexOf(v) === i).slice(0, 5).map((v) => v.id);
 }
 
 async function stored() {
@@ -101,7 +104,7 @@ export async function saveConcierge(body, catalog) {
   for (const lang of Object.keys(LANGUAGES)) {
     const ids = [...new Set(Array.isArray(body.voices?.[lang]) ? body.voices[lang] : [])];
     const unknown = ids.filter((id) => !catalog.some((v) => v.id === id && LANGUAGES[lang].match.test(v.language)));
-    if (unknown.length) throw bad(`Not a ${LANGUAGES[lang].name} Telnyx Ultra voice: ${unknown[0]}`);
+    if (unknown.length) throw bad(`Not a ${LANGUAGES[lang].name} voice the concierge can use: ${unknown[0]}`);
     if (ids.length > MAX_VOICES) throw bad(`At most ${MAX_VOICES} voices per language`);
     if (languages.includes(lang) && !ids.length) throw bad(`Pick at least one voice for ${LANGUAGES[lang].name}`);
     if (ids.length) {

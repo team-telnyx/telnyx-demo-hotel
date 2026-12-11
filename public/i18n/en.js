@@ -48,7 +48,7 @@ I18N.extend({
 
     "footer.claim": "Ten hotels, six cities, one front desk", "footer.all": "All hotels",
     "footer.reception": "Front desk", "footer.how": "How it works",
-    "footer.note": "Demo built with Telnyx AI Assistants · Telnyx Ultra voices in expressive mode. TelnyxHotel is a fictional hotel chain: hotels, prices and availability are invented.",
+    "footer.note": "Demo built with Telnyx AI Assistants · Telnyx Ultra voices in expressive mode, plus English (India) voices self-hosted by Telnyx. TelnyxHotel is a fictional hotel chain: hotels, prices and availability are invented.",
 
     "widget.launcher": "Talk to the front desk", "widget.subtitle": "Front desk", "widget.minimise": "Minimise",
     "widget.live": "On the line with the front desk",

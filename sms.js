@@ -292,6 +292,7 @@ export async function sendSms({ to, text, facts = {}, kind, code, lang, user, ca
       });
     if (whatsapp) entry.template = s.waTemplate;
     entry.telnyxId = data.id;
+    entry.status = null; // not "not_sent" any more: Telnyx's status, or queued
     fromTelnyx(entry, data);
     entry.status ||= "queued";
   } catch (err) {

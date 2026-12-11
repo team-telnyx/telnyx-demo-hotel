@@ -48,14 +48,18 @@ export function countryOf(ip) {
   let s = String(ip).replace(/^::ffff:(?=\d+\.)/i, "");
   let i = -1, code;
   if (/^\d{1,3}(\.\d{1,3}){3}$/.test(s)) {
+    if (s.split(".").some((p) => Number(p) > 255)) return null;
     const n = s.split(".").reduce((a, p) => a * 256 + Number(p), 0);
     i = floor(t.v4.length, (m) => t.v4[m] <= n);
     if (i >= 0) code = t.countries[t.v4c[i]];
   } else if (s.includes(":")) {
     s = s.split("%")[0];
-    const [head, tail = ""] = s.split("::");
+    const parts = s.split("::");
+    const [head, tail = ""] = parts;
     const a = head ? head.split(":") : [], b = tail ? tail.split(":") : [];
-    const g = (s.includes("::") ? [...a, ...Array(8 - a.length - b.length).fill("0"), ...b] : a).map((x) => parseInt(x || "0", 16));
+    const pad = 8 - a.length - b.length; // "::" stands for at least one group
+    if (parts.length > 2 || (parts.length === 2 && pad < 1)) return null;
+    const g = (parts.length === 2 ? [...a, ...Array(pad).fill("0"), ...b] : a).map((x) => parseInt(x || "0", 16));
     if (g.length !== 8 || g.some((x) => !(x >= 0 && x <= 0xffff))) return null;
     const hi = (g[0] << 16 | g[1]) >>> 0, lo = (g[2] << 16 | g[3]) >>> 0;
     i = floor(t.v6hi.length, (m) => t.v6hi[m] < hi || (t.v6hi[m] === hi && t.v6lo[m] <= lo));

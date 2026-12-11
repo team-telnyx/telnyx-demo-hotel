@@ -6,6 +6,7 @@
 import { setting } from "./settings.js";
 
 const TELNYX = "https://api.telnyx.com/v2";
+const TIMEOUT_MS = 15_000;
 
 const defaultBucket = () => setting("KB_BUCKET") || "telnyxhotel-kb"; // read late: .env loads after imports
 // Video avatar (beta). Stock avatars, used when Telnyx can't list them.
@@ -23,8 +24,16 @@ export function initAssistantAdmin({ apiKey, id }) {
 }
 
 async function telnyx(method, url, body) {
-  const res = await fetch(`${TELNYX}${url}`, { method, headers, body: body ? JSON.stringify(body) : undefined });
-  const json = await res.json().catch(() => ({}));
+  // Bounded: an assistant edit holds the voice lock (server.js), so a hung
+  // request would stall every new call.
+  const res = await fetch(`${TELNYX}${url}`, { method, headers, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(TIMEOUT_MS) })
+    .catch((err) => { throw Object.assign(new Error(`Telnyx unreachable: ${err.message}`), { status: 502 }); });
+  // An error answer may have no JSON body; a successful one must, or an edit
+  // would build its patch from an empty assistant and wipe live settings.
+  const json = await res.json().catch((err) => {
+    if (res.ok) throw Object.assign(new Error(`Telnyx answer unreadable: ${err.message}`), { status: 502 });
+    return {};
+  });
   if (!res.ok) {
     const detail = json.errors?.[0]?.detail || json.errors?.[0]?.title || json.detail || res.statusText;
     throw Object.assign(new Error(`Telnyx ${res.status}: ${typeof detail === "string" ? detail : JSON.stringify(detail)}`), { status: 502 });
@@ -32,7 +41,11 @@ async function telnyx(method, url, body) {
   return json.data && !json.id ? json.data : json;
 }
 
-const live = () => telnyx("GET", `/ai/assistants/${assistantId}`);
+const live = async () => {
+  const a = await telnyx("GET", `/ai/assistants/${assistantId}`);
+  if (!a?.id) throw Object.assign(new Error("Telnyx answered without the assistant"), { status: 502 });
+  return a;
+};
 
 async function modelList() {
   if (Date.now() - models.at < 3600_000 && models.list.length) return models.list;

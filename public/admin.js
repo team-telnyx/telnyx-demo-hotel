@@ -13,7 +13,7 @@ function permBoxes(selected, { name, disabledKeys = [] } = {}) {
   return pages.map((p) => {
     const disabled = disabledKeys.includes(p.key);
     return `<label class="perm${disabled ? " disabled" : ""}" title="${esc(p.href)}">
-      <input type="checkbox" name="${name}" value="${p.key}"${selected.includes(p.key) ? " checked" : ""}${disabled ? " disabled" : ""}>
+      <input type="checkbox" name="${esc(name)}" value="${esc(p.key)}"${selected.includes(p.key) ? " checked" : ""}${disabled ? " disabled" : ""}>
       ${esc(p.label)}</label>`;
   }).join("");
 }
@@ -32,7 +32,7 @@ function render() {
   }
   tbody.innerHTML = users.map((u) => {
     const self = u.id === me.id;
-    return `<tr data-id="${u.id}">
+    return `<tr data-id="${esc(u.id)}">
       <td><strong>${esc(u.name)}</strong>${self ? ' <span class="chip">you</span>' : ""}<div class="muted">${esc(u.email)}</div></td>
       <td><div class="perm-list">${permBoxes(u.pages, { name: `p_${u.id}`, disabledKeys: self ? ["admin"] : [] })}</div>
         ${u.isAdmin ? '<div class="muted" style="font-size:12px;margin-top:4px">Admin: every page is allowed.</div>' : ""}</td>

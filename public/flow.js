@@ -343,7 +343,9 @@ function narrate(tagKey, cls, key, vars) {
   narrTimer = setTimeout(() => {
     $("narrTag").className = `tag ${cls}`;
     $("narrTag").textContent = t(tagKey);
-    $("narrText").innerHTML = t(key, vars); // copy from our own dictionary
+    // Copy from our own dictionary; the values come from the call (speech, e-mail, tool names).
+    const safe = vars && Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, Account.esc(v)]));
+    $("narrText").innerHTML = t(key, safe);
     delete $("narrText").dataset.i18n;
     narration.classList.remove("swap");
   }, 160);
@@ -451,9 +453,9 @@ function liveStep(step) {
 }
 
 const handlers = {
-  call_start({ voice = "", lang }) {
+  call_start({ voice = "", voiceId = "", lang }) {
     setSpokenLang(lang);
-    const engine = "Telnyx Ultra";
+    const engine = String(voiceId).startsWith("Telnyx.Ultra.") || !voiceId ? "Telnyx Ultra" : t("flow.engine.selfHosted");
     const short = voice.split(" - ")[0];
     setNodeText("ttsSub", engine);
     setNodeText("ttsText", `voice: ${short}`);
