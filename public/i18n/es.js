@@ -48,7 +48,7 @@ I18N.extend({
 
     "footer.claim": "Diez hoteles, seis ciudades, una sola recepción", "footer.all": "Todos los hoteles",
     "footer.reception": "Recepción", "footer.how": "Cómo funciona",
-    "footer.note": "Demo creada con Telnyx AI Assistants · voces Telnyx Ultra en modo expresivo. TelnyxHotel es una cadena hotelera ficticia: los hoteles, los precios y la disponibilidad son inventados.",
+    "footer.note": "Demo creada con Telnyx AI Assistants · voces Telnyx Ultra en modo expresivo, más voces en inglés (India) alojadas por Telnyx. TelnyxHotel es una cadena hotelera ficticia: los hoteles, los precios y la disponibilidad son inventados.",
 
     "widget.launcher": "Hablar con recepción", "widget.subtitle": "Recepción", "widget.minimise": "Minimizar",
     "widget.live": "En línea con recepción",

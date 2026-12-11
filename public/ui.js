@@ -3,7 +3,7 @@
 // branch versions. Back-office help is English; the booking and flow pages
 // take theirs from the i18n files (help.* keys), so it follows the page language.
 (function () {
-  const FRONTEND_VERSION = "1.4.0";
+  const FRONTEND_VERSION = "1.5.0";
   const PAGE = { "/": "booking", "/index.html": "booking", "/flow.html": "flow", "/history.html": "history", "/admin.html": "admin", "/guests.html": "guests",
     "/assistant.html": "assistant", "/email.html": "email", "/sms.html": "sms", "/login.html": "login" }[location.pathname] || "noaccess";
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -60,7 +60,7 @@
       ["Contacts", "Guests who left an e-mail or phone number in the pop-up on the booking page, asking to be contacted by Telnyx about TelnyxHotel. Each comes with how far that guest's calls got. Send e-mail sends the follow-up e-mail (Edit follow-up e-mail: subject, heading, message, button and signature, with a live preview) through Telnyx Email and marks the contact as e-mailed. Download them as CSV, and delete a contact once handled or when the guest asks."],
     ],
     assistant: [
-      ["Concierge languages & voices", "Enable the languages guests can choose and, per language, a shortlist of Telnyx Ultra voices with a default and a greeting. Guests can only start a call with a voice from these lists; each user's pick is remembered in a cookie."],
+      ["Concierge languages & voices", "Enable the languages guests can choose and, per language, a shortlist of voices with a default and a greeting: Telnyx Ultra voices, plus, for English, the English (India) voices self-hosted by Telnyx. Guests can only start a call with a voice from these lists; each user's pick is remembered in a cookie."],
       ["The live assistant", "Each card edits the live Telnyx AI Assistant and saves on its own: prompt and model, listening (turn detection), knowledge base, video avatar. Every save creates a new assistant version on Telnyx."],
       ["Repo vs live", "npm run assistant:sync won't overwrite a prompt changed here; use -- --pull to bring it into the repo."],
     ],
@@ -90,13 +90,13 @@
 
   function navHtml(pages) {
     if (!pages?.length) return "";
-    const item = (p) => `<li><a href="${p.href}"${p.href === location.pathname ? ' aria-current="page"' : ""}>${esc(p.label)}</a><small>${T(`help.nav.${p.key}`, NAV[p.key])}</small></li>`;
+    const item = (p) => `<li><a href="${esc(p.href)}"${p.href === location.pathname ? ' aria-current="page"' : ""}>${esc(p.label)}</a><small>${T(`help.nav.${p.key}`, NAV[p.key])}</small></li>`;
     const admin = pages.filter((p) => p.admin);
     let html = `<h3>${T("help.pages", "Pages")}</h3><ul class="help-nav">${pages.filter((p) => !p.admin).map(item).join("")}</ul>`;
     if (admin.length) html += `<h3>${T("help.backoffice", "Back office")}</h3><ul class="help-nav">${admin.map(item).join("")}</ul>`;
     if (back) {
       const href = Object.fromEntries(pages.map((p) => [p.key, p.href]));
-      html += `<h3>First-time setup</h3><ol class="help-steps">${SETUP.map(([key, text]) => `<li${href[key] === location.pathname ? ' class="here"' : ""}><a href="${href[key]}">${esc(text.split(":")[0])}</a>:${esc(text.slice(text.indexOf(":") + 1))}</li>`).join("")}</ol>`;
+      html += `<h3>First-time setup</h3><ol class="help-steps">${SETUP.map(([key, text]) => `<li${href[key] === location.pathname ? ' class="here"' : ""}><a href="${esc(href[key])}">${esc(text.split(":")[0])}</a>:${esc(text.slice(text.indexOf(":") + 1))}</li>`).join("")}</ol>`;
     }
     return html;
   }

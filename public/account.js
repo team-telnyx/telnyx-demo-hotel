@@ -34,7 +34,7 @@
     return data;
   }
 
-  const link = (p) => `<a href="${p.href}"${p.href === location.pathname ? ' aria-current="page"' : ""}>${esc(p.label)}</a>`;
+  const link = (p) => `<a href="${esc(p.href)}"${p.href === location.pathname ? ' aria-current="page"' : ""}>${esc(p.label)}</a>`;
 
   function topbar(el) {
     ready.then(({ user, pages }) => {

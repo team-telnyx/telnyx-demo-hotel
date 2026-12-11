@@ -48,7 +48,7 @@ I18N.extend({
 
     "footer.claim": "Zehn Hotels, sechs Städte, eine Rezeption", "footer.all": "Alle Hotels",
     "footer.reception": "Rezeption", "footer.how": "So funktioniert’s",
-    "footer.note": "Demo, entwickelt mit Telnyx AI Assistants · Stimmen von Telnyx Ultra im expressiven Modus. TelnyxHotel ist eine fiktive Hotelkette: Hotels, Preise und Verfügbarkeiten sind frei erfunden.",
+    "footer.note": "Demo, entwickelt mit Telnyx AI Assistants · Stimmen von Telnyx Ultra im expressiven Modus, dazu von Telnyx selbst gehostete Stimmen für Englisch (Indien). TelnyxHotel ist eine fiktive Hotelkette: Hotels, Preise und Verfügbarkeiten sind frei erfunden.",
 
     "widget.launcher": "Mit der Rezeption sprechen", "widget.subtitle": "Rezeption", "widget.minimise": "Minimieren",
     "widget.live": "Im Gespräch mit der Rezeption",

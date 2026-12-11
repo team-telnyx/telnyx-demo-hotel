@@ -71,7 +71,7 @@ function parseArgs(args) {
 function percentile(values, p) {
   if (!values.length) return null;
   const s = [...values].sort((a, b) => a - b);
-  return s[Math.min(s.length - 1, Math.floor((p / 100) * s.length))];
+  return s[Math.max(0, Math.ceil((p * s.length) / 100) - 1)]; // nearest rank
 }
 
 export function createCallRecorder({ user, voice, inputRate, ip, userAgent, where = {} }) {

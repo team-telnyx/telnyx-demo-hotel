@@ -29,7 +29,7 @@ async function saving(button, errorEl, okEl, work) {
 // Languages & voices (stored by our server)
 // ============================================================
 let languages = []; // [{ code, name, label, defaultGreeting }]
-let catalog = [];   // Telnyx Ultra voices of those languages
+let catalog = [];   // voices of those languages (Telnyx Ultra, self-hosted English (India))
 let cfg = null;     // { languages, defaultLanguage, voices, defaultVoice, greetings }
 const PATTERNS = { en: /^en/, fr: /^fr/, de: /^de/, it: /^it/, es: /^es/, nl: /^nl/ };
 const SAMPLE_SALUTATION = { en: "Good morning", fr: "Bonjour", de: "Guten Tag", it: "Buongiorno", es: "Buenos días", nl: "Goedemiddag" };
@@ -73,7 +73,7 @@ function voiceRows(code) {
   const q = (filters[code] || "").toLowerCase();
   const chosen = cfg.voices[code] || [];
   const list = voicesOf(code)
-    .filter((v) => !q || `${v.name} ${v.label} ${v.accent} ${v.language}`.toLowerCase().includes(q))
+    .filter((v) => !q || `${v.name} ${v.label} ${v.accent} ${v.language} ${v.provider}`.toLowerCase().includes(q))
     .sort((a, b) => chosen.includes(b.id) - chosen.includes(a.id) || a.name.localeCompare(b.name));
   if (!list.length) return '<tr><td colspan="5" class="empty">No voice matches.</td></tr>';
   return list.map((v) => {
@@ -82,7 +82,7 @@ function voiceRows(code) {
     return `<tr data-id="${esc(v.id)}"${on ? ' class="on"' : ""}>
       <td><input type="checkbox" class="offer" aria-label="Offer ${esc(v.name)}"${on ? " checked" : ""}></td>
       <td><input type="radio" class="default" name="def_${code}" aria-label="Default voice"${cfg.defaultVoice[code] === v.id ? " checked" : ""}${on ? "" : " disabled"}></td>
-      <td><strong>${esc(v.name)}</strong> ${gender}<div class="muted hint">${esc([v.accent, v.language].filter(Boolean).join(" · "))}</div></td>
+      <td><strong>${esc(v.name)}</strong> ${gender}<div class="muted hint">${esc([v.accent, v.language, v.provider === "self-hosted" ? `self-hosted by Telnyx${v.model ? ` (${v.model})` : ""}` : ""].filter(Boolean).join(" · "))}</div></td>
       <td class="muted hint">${esc(v.label)}</td>
       <td><button type="button" class="btn ghost small preview">▶</button></td>
     </tr>`;

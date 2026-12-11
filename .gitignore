@@ -8,3 +8,5 @@ geo/
 # Telnyx Edge build output; the manifest example is the only tracked file
 edge/*
 !edge/func.toml.example
+# Local scratch space (test temp dirs)
+.tmp/

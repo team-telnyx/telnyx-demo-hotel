@@ -138,7 +138,9 @@ function checkBooking(booking, code) {
   if (!CODE_RE.test(String(code))) fail("invalid booking code");
   const name = clean(booking.guest_name, 80);
   if (!name) fail("guest name is required");
-  const avail = Booking.checkAvailability(booking);
+  // "Today" for the guest's browser: the earliest date still current anywhere
+  // (UTC-12), so an evening same-day booking west of the server isn't "past".
+  const avail = Booking.checkAvailability(booking, new Date(Date.now() - 12 * 3600_000));
   if (!avail.ok) fail(avail.errors.join("; "));
   const room = avail.rooms.find((r) => r.room_type === booking.room_type);
   if (!room?.available) fail("room not available");
@@ -147,7 +149,7 @@ function checkBooking(booking, code) {
 
 // Booking confirmation SMS text in the guest's language. Throws like buildRecap.
 export function buildSms({ booking = {}, code, lang }) {
-  const t = T[lang] || T.en;
+  const t = Object.hasOwn(T, lang) ? T[lang] : T.en;
   const { avail, room } = checkBooking(booking, code);
   const fmt = (iso) => Booking.parseISO(iso).toLocaleDateString(t.locale, { day: "numeric", month: "short" });
   const eur = new Intl.NumberFormat(t.locale, { style: "currency", currency: "EUR", maximumFractionDigits: 0 }).format(room.total_eur);
@@ -170,7 +172,7 @@ export function bookingFacts({ booking = {}, code }) {
 
 // Throws { status, message } on invalid input.
 function buildRecap({ booking = {}, code, lang }) {
-  if (!T[lang]) lang = "en";
+  if (!Object.hasOwn(T, lang)) lang = "en";
   const t = T[lang];
   const email = clean(booking.email, 254);
   if (!EMAIL_RE.test(email)) fail("a valid guest e-mail is required");
@@ -239,8 +241,9 @@ export async function sendRecap(input) {
 
   const base = { guest_email: recap.to, preview_url: `/recap/${id}`, subject: recap.subject };
   if ((await getEmailSettings()).enabled) {
-    // One key per booking and address: confirming twice doesn't mail twice.
-    const idempotencyKey = crypto.createHash("sha256").update(`${input.code}|${recap.to}|${input.lang}`).digest("hex");
+    // One key per booking, address and content: confirming twice doesn't mail
+    // twice, a corrected name or request does.
+    const idempotencyKey = crypto.createHash("sha256").update(`${input.code}|${recap.to}|${input.lang}|${recap.text}`).digest("hex");
     const m = await sendEmail({ to: recap.to, subject: recap.subject, html: recap.html, text: recap.text, tag: "booking-recap", userId: input.user?.id, idempotencyKey });
     // A sandbox send is accepted by Telnyx but never delivered.
     return { ...base, sent: !m.sandbox, to: m.to, mode: m.sandbox ? "telnyx-sandbox" : "telnyx", message_id: m.id };

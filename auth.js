@@ -282,24 +282,39 @@ export function setCookie(req, res, name, value, maxAgeMs) {
   res.append("Set-Cookie", parts.join("; "));
 }
 
-// Login attempts: 10 per 15 minutes per IP.
-const loginHits = new Map();
-function loginAllowed(ip) {
-  const now = Date.now();
-  const hits = (loginHits.get(ip) || []).filter((t) => now - t < 15 * 60_000);
-  loginHits.set(ip, hits);
-  return hits.length < 10;
+// At most `max` hits per key (IP or user id) in a sliding window of `windowMs`.
+// limit(key) counts a hit and says whether it is allowed; limit.blocked(key)
+// only checks and limit.hit(key) only counts (failed logins). Keys whose hits
+// have all expired are dropped at most once per window, so the map can't grow
+// without bound.
+export function rateLimit(max, windowMs) {
+  const hits = new Map();
+  let sweptAt = Date.now();
+  const recent = (key, now) => {
+    if (now - sweptAt >= windowMs) {
+      sweptAt = now;
+      for (const [k, times] of hits) if (!times.length || now - times.at(-1) >= windowMs) hits.delete(k);
+    }
+    return (hits.get(key) || []).filter((t) => now - t < windowMs);
+  };
+  const limit = (key) => {
+    const now = Date.now();
+    const list = recent(key, now);
+    if (list.length >= max) return false;
+    hits.set(key, [...list, now]);
+    return true;
+  };
+  limit.blocked = (key) => recent(key, Date.now()).length >= max;
+  limit.hit = (key) => {
+    const now = Date.now();
+    hits.set(key, [...recent(key, now), now]);
+  };
+  return limit;
 }
 
-// Guest sessions: 10 per hour per IP.
-const guestHits = new Map();
-function guestAllowed(ip) {
-  const now = Date.now();
-  const hits = (guestHits.get(ip) || []).filter((t) => now - t < 3600_000);
-  if (hits.length >= 10) return false;
-  guestHits.set(ip, [...hits, now]);
-  return true;
-}
+// Failed logins: 10 per 15 minutes per IP. Guest sessions: 10 per hour per IP.
+const loginLimit = rateLimit(10, 15 * 60_000);
+const guestAllowed = rateLimit(10, 3600_000);
 
 // GET: whether the login page offers guest access. POST: start a guest session.
 export function guestStatus(_req, res) {
@@ -317,13 +332,13 @@ export function guestLogin(req, res) {
 export async function login(req, res) {
   await refreshUsers();
   const ip = req.ip;
-  if (!loginAllowed(ip)) return res.status(429).json({ error: "Too many attempts, try again in a few minutes" });
+  if (loginLimit.blocked(ip)) return res.status(429).json({ error: "Too many attempts, try again in a few minutes" });
   const email = String(req.body?.email || "").trim().toLowerCase();
   const password = String(req.body?.password || "");
   const user = users.find((u) => u.email === email);
   const ok = verifyPassword(password, user ? user.passwordHash : DUMMY_HASH) && !!user;
   if (!ok) {
-    loginHits.get(ip).push(Date.now());
+    loginLimit.hit(ip);
     return res.status(401).json({ error: "Wrong e-mail or password" });
   }
   setCookie(req, res, COOKIE, issueToken(user), SESSION_TTL);

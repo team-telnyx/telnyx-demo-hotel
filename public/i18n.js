@@ -10,10 +10,12 @@
   let lang = FALLBACK;
 
   function t(key, vars) {
-    const dict = STRINGS[lang] || {};
-    const one = vars && Number(vars.n) === 1 && dict[`${key}_one`];
-    let s = (one ? dict[`${key}_one`] : dict[key]) ?? STRINGS[FALLBACK]?.[key] ?? key;
-    if (vars) for (const [k, v] of Object.entries(vars)) s = s.replaceAll(`{${k}}`, v);
+    const one = vars && Number(vars.n) === 1;
+    // The singular form, when there is one, from the same dictionary as the key.
+    const pick = (dict) => (one && dict?.[`${key}_one`]) || dict?.[key];
+    let s = pick(STRINGS[lang]) ?? pick(STRINGS[FALLBACK]) ?? key;
+    // A function replacement: "$&" or "$'" in a value (a guest's text) stays literal.
+    if (vars) for (const [k, v] of Object.entries(vars)) s = s.replaceAll(`{${k}}`, () => v);
     return s;
   }
 

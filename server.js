@@ -2,7 +2,7 @@
 // the API key never reaches the browser:
 //   /ws/assistant   realtime conversation with the AI receptionist
 //   /api/tts        Text-to-Speech (voice previews)
-//   /api/concierge  languages and Ultra voices offered to guests, /api/prefs the user's pick
+//   /api/concierge  languages and voices offered to guests (voices.js), /api/prefs the user's pick
 //   /api/booking-recap, /api/booking-sms   booking confirmations (Telnyx Email / Messaging)
 // Every page and API needs a login (auth.js), or a guest session: English only,
 // nothing sent to the guest. Calls are recorded for the history (calls.js).
@@ -17,7 +17,7 @@ import { WebSocket, WebSocketServer } from "ws";
 import { bookingFacts, buildSms, getPreview, recapMode, sendRecap } from "./recap.js";
 import {
   GRANTS, allowedPages, attachUser, canAccess, changeOwnPassword, createUser, deleteUser, guestLogin, guestStatus, initAuth, isAdmin,
-  isGuest, listUsers, login, logout, pageGate, publicUser, readCookie, refreshUsers, requirePage, setCookie, updateUser, userFromRequest,
+  isGuest, listUsers, login, logout, pageGate, publicUser, rateLimit, readCookie, refreshUsers, requirePage, setCookie, updateUser, userFromRequest,
 } from "./auth.js";
 import { openDb } from "./db.js";
 import { guestStats, initGuestStats } from "./guest-stats.js";
@@ -25,7 +25,9 @@ import { deleteContact, initContacts, listContacts, parseContact, saveContact } 
 import { TEMPLATE_DEFAULTS, cleanTemplate, getTemplate, initContactEmail, renderEmail, saveTemplate, sendContactEmail } from "./contact-email.js";
 import { edgeTraffic, initEdgeMetrics } from "./edge-metrics.js";
 import { onEdge, setting } from "./settings.js";
+import { guestFrame } from "./guest-frames.js";
 import { activeCallFor, createCallRecorder, deleteCall, getCall, initCalls, listCalls } from "./calls.js";
+import { VOICE_RULE, languageVoices, normalizeVoices, updateAssistantVoice } from "./voices.js";
 import { LANGUAGES, getConcierge, initConcierge, publicConcierge, saveConcierge } from "./concierge.js";
 import { initAssistantAdmin, readAssistant, updateAssistant } from "./assistant-admin.js";
 import { getEmailSettings, initEmail, listDomains, recentMessages, saveEmailSettings, sendTestEmail } from "./email.js";
@@ -100,11 +102,36 @@ app.use((req, res, next) => {
   res.set({
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
-    "Content-Security-Policy": "frame-ancestors 'none'",
+    "Content-Security-Policy": "frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'",
     "Referrer-Policy": "same-origin",
+    "Permissions-Policy": "camera=(), geolocation=(), payment=(), usb=(), microphone=(self)",
+    "Cross-Origin-Opener-Policy": "same-origin",
     "Cache-Control": req.path.startsWith("/api/") || req.path.startsWith("/recap/") ? "no-store" : "private, no-cache",
   });
   if (onEdge() || req.secure) res.set("Strict-Transport-Security", "max-age=31536000");
+  next();
+});
+
+// The page's own origin, as the browser sees it: our Host, or the host the
+// platform's proxy forwarded. Browsers can't set either on a cross-site request.
+function sameOrigin(req) {
+  const origin = req.headers.origin;
+  if (!origin) return true; // not a browser request: it can't carry a visitor's cookies
+  let host;
+  try { host = new URL(origin).host; } catch { return false; } // "null" or garbage
+  return host === req.headers.host || host === req.headers["x-forwarded-host"];
+}
+
+// CSRF: the session cookie is SameSite=Lax, which still lets sibling sites
+// (same registrable domain) post with it. Every state-changing request must come
+// from our own pages: same Origin, and not flagged cross-site by Fetch Metadata.
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+app.use((req, res, next) => {
+  if (SAFE_METHODS.has(req.method)) return next();
+  const site = req.headers["sec-fetch-site"];
+  if (!sameOrigin(req) || (site && site !== "same-origin" && site !== "none")) {
+    return res.status(403).json({ error: "Cross-site request refused" });
+  }
   next();
 });
 app.use((_req, res, next) => storage.then(() => next(), (err) => {
@@ -172,7 +199,8 @@ async function withMessageStatus(summaries) {
 }
 
 app.get("/api/calls", requirePage("history"), async (req, res) => {
-  const userId = isAdmin(req.user) ? req.query.user || undefined : req.user.id;
+  const asked = typeof req.query.user === "string" ? req.query.user : undefined; // ?user=a&user=b is an array
+  const userId = isAdmin(req.user) ? asked || undefined : req.user.id;
   try { res.json({ calls: await withMessageStatus(await listCalls({ userId })), isAdmin: isAdmin(req.user) }); } catch (err) { sendError(res, err); }
 });
 app.get("/api/calls/:id", requirePage("history"), async (req, res) => {
@@ -235,15 +263,10 @@ app.delete("/api/calls/:id", requirePage("history"), async (req, res) => {
 });
 
 // ---------------------------------------------------------------------------
-// Telnyx Ultra voices (all languages), cached for 10 minutes. Admins pick a
-// shortlist per language (concierge.js); guests only see that shortlist.
+// The voices the concierge may use (voices.js: Telnyx Ultra in every language,
+// and English (India) voices self-hosted by Telnyx), cached for 10 minutes.
+// Admins pick a shortlist per language (concierge.js); guests only see that shortlist.
 // ---------------------------------------------------------------------------
-const ACCENTS = {
-  "en-us": "American", "en-gb": "British", "en-au": "Australian", "en-ie": "Irish",
-  "en-in": "Indian", "en-za": "South African", "en-ca": "Canadian",
-  "fr-fr": "France", "fr-ca": "Canada", "es-es": "España", "es-mx": "México", "es-co": "Colombia",
-  "de-de": "Deutschland", "de-at": "Österreich", "de-ch": "Schweiz", "nl-nl": "Nederland", "nl-be": "België",
-};
 let voiceCache = { at: 0, voices: [] };
 let voiceRefresh = null;
 
@@ -264,23 +287,7 @@ async function loadVoices() {
   const res = await fetch(`${TELNYX}/text-to-speech/voices`, { headers: authHeaders });
   if (!res.ok) throw new Error(`voices ${res.status}: ${await res.text()}`);
   const { voices = [] } = await res.json();
-  const list = voices
-    .filter((v) => v.id?.startsWith("Telnyx.Ultra.") && v.language)
-    .map((v) => {
-      const language = v.language.toLowerCase();
-      return {
-        id: v.id,
-        name: v.name,
-        label: v.label || "",
-        gender: (v.gender || "").toLowerCase(),
-        language,
-        lang: language.slice(0, 2),
-        accent: ACCENTS[language] || "",
-        provider: "ultra",
-        model: "ultra",
-      };
-    })
-    .sort((a, b) => a.language.localeCompare(b.language) || a.name.localeCompare(b.name));
+  const list = normalizeVoices(voices);
   voiceCache = { at: Date.now(), voices: list };
   return list;
 }
@@ -343,7 +350,7 @@ app.get("/api/admin/concierge", requirePage("assistant"), async (_req, res) => {
     const catalog = await assistantVoices();
     const languages = Object.entries(LANGUAGES).map(([code, l]) => ({ code, name: l.name, label: l.label, defaultGreeting: l.greeting }));
     const voices = catalog.filter((v) => languages.some((l) => LANGUAGES[l.code].match.test(v.language)))
-      .map(({ id, name, label, gender, language, accent }) => ({ id, name, label, gender, language, accent }));
+      .map(({ id, name, label, gender, language, accent, provider, model }) => ({ id, name, label, gender, language, accent, provider, model }));
     res.json({ config: await getConcierge(catalog), languages, voices });
   } catch (err) { sendError(res, err); }
 });
@@ -428,17 +435,52 @@ app.post("/api/admin/sms/test", requirePage("sms"), async (req, res) => {
 // ---------------------------------------------------------------------------
 // TTS proxy for voice previews, with a small cache.
 // ---------------------------------------------------------------------------
+// Bounded by entries and bytes; previews are a few hundred KB at most.
 const ttsCache = new Map();
+const TTS_CACHE_MAX = 100;
+const TTS_CACHE_BYTES = 32 << 20;
+let ttsCacheBytes = 0;
+function cacheTts(key, entry) {
+  if (entry.body.length > TTS_CACHE_BYTES / 4) return;
+  const previous = ttsCache.get(key); // two misses for the same preview at once
+  if (previous) {
+    ttsCache.delete(key);
+    ttsCacheBytes -= previous.body.length;
+  }
+  ttsCache.set(key, entry);
+  ttsCacheBytes += entry.body.length;
+  while (ttsCache.size && (ttsCache.size > TTS_CACHE_MAX || ttsCacheBytes > TTS_CACHE_BYTES)) {
+    const [oldest, old] = ttsCache.entries().next().value;
+    ttsCache.delete(oldest);
+    ttsCacheBytes -= old.body.length;
+  }
+}
+// Fresh syntheses (cache misses) per user: Telnyx bills them.
+const ttsAllowed = rateLimit(30, 10 * 60_000);
+const TTS_LANG_RE = /^[a-z]{2,3}(-[a-z0-9]{2,4})?$/i;
+
+// The voices a user may preview: the whole catalog on the AI Assistant page,
+// otherwise only the shortlist the admin offers them (guests: English only).
+async function ttsVoicesFor(user) {
+  if (canAccess(user, "assistant")) return assistantVoices();
+  const { languages } = await conciergeFor(user);
+  return languages.flatMap((l) => l.voices);
+}
 
 app.post("/api/tts", requirePage("booking", "assistant"), async (req, res) => {
-  const { text, voice, language } = req.body ?? {};
+  const { text, voice } = req.body ?? {};
+  const language = req.body?.language || "en";
   if (typeof text !== "string" || !text.trim() || text.length > 1000) {
     return res.status(400).json({ error: "text must be a non-empty string (max 1000 chars)" });
   }
-  if (!(await assistantVoices().catch(() => [])).some((v) => v.id === voice)) return res.status(400).json({ error: "voice must be a Telnyx Ultra voice" });
+  if (typeof language !== "string" || !TTS_LANG_RE.test(language)) return res.status(400).json({ error: "language must be a language code" });
+  if (typeof voice !== "string" || !(await ttsVoicesFor(req.user).catch(() => [])).some((v) => v.id === voice)) {
+    return res.status(400).json({ error: VOICE_RULE });
+  }
   const key = `${voice}|${language}|${text}`;
   const cached = ttsCache.get(key);
   if (cached) return res.type(cached.type).send(cached.body);
+  if (!ttsAllowed(req.user.id)) return res.status(429).json({ error: "Too many previews, try again later" });
 
   try {
     const upstream = await fetch(`${TELNYX}/text-to-speech/speech`, {
@@ -447,19 +489,22 @@ app.post("/api/tts", requirePage("booking", "assistant"), async (req, res) => {
       body: JSON.stringify({
         text,
         voice,
-        language: language || "en",
+        language,
         output_type: "binary_output",
       }),
+      signal: AbortSignal.timeout(30_000),
     });
     if (!upstream.ok) {
-      const err = await upstream.text();
-      console.error(`TTS REST ${upstream.status}: ${err}`);
-      return res.status(upstream.status).json({ error: err });
+      console.error(`TTS REST ${upstream.status}: ${(await upstream.text()).slice(0, 500)}`);
+      return res.status(502).json({ error: `Telnyx TTS answered ${upstream.status}` });
     }
     const type = upstream.headers.get("content-type") || "audio/mpeg";
+    if (!/^audio\//.test(type)) {
+      console.error(`TTS REST: unexpected content type ${type}`);
+      return res.status(502).json({ error: "Upstream TTS request failed" });
+    }
     const body = Buffer.from(await upstream.arrayBuffer());
-    if (ttsCache.size > 100) ttsCache.delete(ttsCache.keys().next().value);
-    ttsCache.set(key, { type, body });
+    cacheTts(key, { type, body });
     res.type(type).send(body);
   } catch (err) {
     console.error("TTS REST proxy failed:", err);
@@ -472,16 +517,6 @@ app.post("/api/tts", requirePage("booking", "assistant"), async (req, res) => {
 // can't be used as a relay; the booking is re-validated server-side (recap.js)
 // and an SMS goes to mobile numbers only (sms.js).
 // ---------------------------------------------------------------------------
-function rateLimit(max, windowMs) {
-  const hits = new Map();
-  return (ip) => {
-    const now = Date.now();
-    const recent = (hits.get(ip) || []).filter((t) => now - t < windowMs);
-    if (recent.length >= max) return false;
-    hits.set(ip, [...recent, now]);
-    return true;
-  };
-}
 const recapAllowed = rateLimit(5, 10 * 60_000);
 const smsAllowed = rateLimit(5, 10 * 60_000);
 
@@ -547,7 +582,7 @@ app.post("/api/booking-recap", requirePage("booking"), async (req, res) => {
     label: "Booking recap e-mail", method: "POST", url: "/api/booking-recap", status, ok, ms: Date.now() - started, detail,
   });
   try {
-    const result = await sendRecap({ booking, code, lang, user: req.user });
+    const result = await sendRecap({ booking: booking ?? {}, code, lang, user: req.user });
     log(200, true, { code, lang, sent: result.sent, mode: result.mode, preview_url: result.preview_url });
     res.json(result);
   } catch (err) {
@@ -585,30 +620,37 @@ function acquireVoiceLock() {
   return ready;
 }
 
-// The assistant is shared by every instance, so read its voice (and whether it
-// has a video avatar) from Telnyx: a read is far cheaper than an update.
+// The assistant is shared by every instance, so read its voice, transcription
+// (and whether it has a video avatar) from Telnyx: a read is far cheaper than an update.
 async function liveAssistantState() {
   const res = await fetch(`${TELNYX}/ai/assistants/${ASSISTANT_ID}`, { headers: authHeaders });
   if (!res.ok) throw new Error(`assistant read ${res.status}`);
   const body = await res.json();
   const a = body.data ?? body;
-  return { voice: a.voice_settings?.voice ?? null, avatar: !!a.avatar_settings };
+  return { voice_settings: a.voice_settings ?? null, transcription: a.transcription ?? null, avatar: !!a.avatar_settings };
 }
 
-async function setAssistantVoice(voice) {
-  const current = await liveAssistantState().catch((err) => {
-    console.error(`${err.message} — updating the voice anyway`);
-    return null;
-  });
+// Sets the voice, the speech-to-text language and the per-language voices
+// (voices.js) in one update, only when something differs from the live
+// assistant; falls back to the voice alone if the per-language voices are refused.
+async function setAssistantVoice(voiceInfo, perLanguage = []) {
+  // The update depends on the live settings (the previous call may have left
+  // another language or per-language voices): read twice, then give up.
+  const current = await liveAssistantState()
+    .catch(() => liveAssistantState())
+    .catch((err) => { throw Object.assign(new Error(`${err.message}: the call needs the assistant's current settings`), { httpStatus: null }); });
   const avatar = !!current?.avatar;
-  if (current?.voice === voice) return { skipped: true, avatar };
-  const res = await fetch(`${TELNYX}/ai/assistants/${ASSISTANT_ID}`, {
-    method: "POST",
-    headers: { ...authHeaders, "Content-Type": "application/json" },
-    body: JSON.stringify({ voice_settings: { voice } }),
-  });
-  if (!res.ok) throw Object.assign(new Error(`assistant update ${res.status}: ${await res.text()}`), { httpStatus: res.status });
-  return { status: res.status, avatar };
+  const send = async (patch) => {
+    const res = await fetch(`${TELNYX}/ai/assistants/${ASSISTANT_ID}`, {
+      method: "POST",
+      headers: { ...authHeaders, "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    });
+    return { ok: res.ok, status: res.status, text: res.ok ? "" : await res.text() };
+  };
+  const result = await updateAssistantVoice(current, voiceInfo, perLanguage, send);
+  if (result.fallback) console.error(`assistant update ${result.fallback.status} with language_voices — retried without: ${result.fallback.error}`);
+  return { ...result, avatar };
 }
 
 // ---------------------------------------------------------------------------
@@ -633,12 +675,7 @@ server.on("upgrade", (req, socket, head) => {
 async function handleUpgrade(req, socket, head) {
   const url = new URL(req.url, "http://localhost");
   // Cookies ride along on cross-site WebSocket handshakes, so check the Origin.
-  const origin = req.headers.origin;
-  if (origin) {
-    let host;
-    try { host = new URL(origin).host; } catch { /* invalid */ }
-    if (!host || (host !== req.headers.host && host !== req.headers["x-forwarded-host"])) return rejectUpgrade(socket, 403, "Forbidden");
-  }
+  if (!sameOrigin(req)) return rejectUpgrade(socket, 403, "Forbidden");
   try { await storage; } catch { return rejectUpgrade(socket, 503, "Service Unavailable"); }
   await refreshUsers();
   const user = userFromRequest(req);
@@ -653,20 +690,10 @@ async function handleUpgrade(req, socket, head) {
 }
 
 // Guest calls: a few at a time per instance, 5 minutes each, English only (the
-// page asks for it; the session.update is rewritten so a guest can't change it).
+// page asks for it; guest frames are filtered by guest-frames.js so a guest can't change it).
 const GUEST_MAX_CALLS = 3;
 const GUEST_CALL_MS = 5 * 60_000;
 let guestCalls = 0;
-
-function guestFrame(data, isBinary) {
-  if (isBinary) return data;
-  let ev;
-  try { ev = JSON.parse(data.toString()); } catch { return data; }
-  if (ev?.type !== "session.update") return data;
-  const assistant = { ...ev.session?.assistant };
-  assistant.dynamic_variables = { ...assistant.dynamic_variables, languages: "English", start_language: "English" };
-  return JSON.stringify({ ...ev, session: { ...ev.session, assistant } });
-}
 
 // The caller's address: on Edge the proxy appends it to X-Forwarded-For (one
 // hop, as for "trust proxy"); the socket itself is the proxy.
@@ -683,11 +710,15 @@ function clientWhere(req) {
   return { country: country || null };
 }
 
+// Microphone sample rates the page may ask for (it sends 16 kHz).
+const INPUT_RATES = [8000, 16000, 24000, 48000];
+
 // The voice is the user's preference (cookie). Telnyx takes the voice from the
 // assistant itself, so it is set there before the call (under the voice lock).
 async function startAssistantCall(client, query, user, req) {
   let voice = String(readCookie(req.headers.cookie, PREFS) || "").split("|")[2] || null;
-  const inputRate = Number(query.get("input_sample_rate")) || 16000;
+  const asked = Number(query.get("input_sample_rate"));
+  const inputRate = INPUT_RATES.includes(asked) ? asked : 16000;
   const rec = createCallRecorder({
     user, voice, inputRate,
     ip: clientIp(req), userAgent: String(req.headers["user-agent"] || "").slice(0, 300), where: clientWhere(req),
@@ -732,8 +763,13 @@ async function startAssistantCall(client, query, user, req) {
     rec.step("voices", t, { ok: false, detail: { error: err.message } });
     return fail(`could not load voices: ${err.message}`);
   }
-  const preferred = await preferences(req).catch(() => ({}));
-  if (voice && voice !== preferred.voice) return fail(`voice not allowed: ${voice}`);
+  const concierge = await conciergeFor(user).catch(() => null);
+  const preferred = concierge ? await preferences(req, concierge).catch(() => ({})) : {};
+  // A voice outside the allowed catalog can only come from a forged cookie: refuse it.
+  // Otherwise the cookie's voice only counts while it is offered to this user
+  // (preferences()): another user's pick or a voice the admin removed falls back.
+  if (voice && !voices.some((v) => v.id === voice)) return fail(`voice not allowed: ${voice}`);
+  if (voice && voice !== preferred.voice) rec.note("voice.fallback", { requested: voice, used: preferred.voice ?? null });
   voice = preferred.voice;
   const voiceInfo = voices.find((v) => v.id === voice);
   if (!voiceInfo) return fail("no voice is set up for this language");
@@ -751,12 +787,21 @@ async function startAssistantCall(client, query, user, req) {
   let avatarConfigured = false;
   let switched = false;
   try {
-    const result = await setAssistantVoice(voice);
+    // One voice per offered language: Telnyx switches voice and speech-to-text
+    // language itself when the guest changes language during the call.
+    const perLanguage = languageVoices(concierge?.languages, preferred.lang, voiceInfo);
+    const result = await setAssistantVoice(voiceInfo, perLanguage);
     avatarConfigured = result.avatar;
     switched = !result.skipped;
-    rec.step("assistant_voice", t, { detail: result.skipped ? { skipped: "voice already set on the assistant" } : { voice } });
+    const sttLanguage = result.patch?.transcription?.language;
+    const switchable = result.patch?.voice_settings?.language_voices?.map((e) => e.language);
+    if (result.fallback) {
+      rec.http({ label: "Set assistant voice (per-language voices)", method: "POST", url: `/v2/ai/assistants/${ASSISTANT_ID}`, status: result.fallback.status, ok: false, ms: rec.now() - t, detail: { error: result.fallback.error, refused: result.fallback.refused } });
+      rec.note("assistant_voice.fallback", { status: result.fallback.status, note: "language_voices refused: the call keeps one voice and the language matching it" });
+    }
+    rec.step("assistant_voice", t, { detail: result.skipped ? { skipped: "voice and languages already set on the assistant" } : { voice, ...(sttLanguage ? { transcription_language: sttLanguage } : {}), ...(switchable ? { language_voices: switchable } : {}) } });
     if (!result.skipped) {
-      rec.http({ label: "Set assistant voice", method: "POST", url: `/v2/ai/assistants/${ASSISTANT_ID}`, status: result.status, ok: true, ms: rec.now() - t, detail: { voice_settings: { voice } } });
+      rec.http({ label: "Set assistant voice", method: "POST", url: `/v2/ai/assistants/${ASSISTANT_ID}`, status: result.status, ok: true, ms: rec.now() - t, detail: result.patch });
     }
   } catch (err) {
     rec.step("assistant_voice", t, { ok: false, detail: { error: err.message } });
@@ -793,7 +838,7 @@ async function startAssistantCall(client, query, user, req) {
   const rewrite = isGuest(user) ? guestFrame : null;
   bridge(client, target, {
     rewrite,
-    initial: rewrite ? early.map(([data, isBinary]) => [rewrite(data, isBinary), isBinary]) : early,
+    initial: rewrite ? early.map(([data, isBinary]) => [rewrite(data, isBinary), isBinary]).filter(([data]) => data != null) : early,
     onUpstreamOpen() {
       rec.step("upstream_ws", upstreamStart, { detail: { url: `${target.origin}${target.pathname}` } });
       upstreamOpen = rec.now();
@@ -826,6 +871,7 @@ function bridge(client, target, { initial = [], rewrite, onUpstreamOpen, onUpstr
 
   client.on("message", (data, isBinary) => {
     if (rewrite) data = rewrite(data, isBinary);
+    if (data == null) return; // dropped by the rewrite
     if (upstream.readyState === WebSocket.OPEN) upstream.send(data, { binary: isBinary });
     else pending.push([data, isBinary]);
   });
@@ -850,7 +896,7 @@ function bridge(client, target, { initial = [], rewrite, onUpstreamOpen, onUpstr
       console.error(`${target.pathname} upstream ${res.statusCode}: ${body}`);
       onHandshakeError?.(res.statusCode, body);
       if (client.readyState === WebSocket.OPEN) {
-        const message = `Telnyx ${res.statusCode}: ${body || res.statusMessage}`;
+        const message = `Telnyx ${res.statusCode}: ${body.slice(0, 300) || res.statusMessage}`;
         client.send(JSON.stringify({ type: "error", error: { code: "upstream_http", message }, message }));
         client.close(1011);
       }

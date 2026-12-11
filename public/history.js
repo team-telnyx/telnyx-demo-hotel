@@ -29,7 +29,7 @@ const json = (v) => `<pre class="json">${esc(JSON.stringify(v, null, 2))}</pre>`
 function statusChip(s) {
   if (s.status === "live") return '<span class="chip live">● live</span>';
   if (s.status === "failed") return '<span class="chip err">failed</span>';
-  if (s.errors) return `<span class="chip warn">${s.errors} error${s.errors > 1 ? "s" : ""}</span>`;
+  if (s.errors) return `<span class="chip warn">${esc(s.errors)} error${s.errors > 1 ? "s" : ""}</span>`;
   return '<span class="chip ok">ok</span>';
 }
 const bookingChip = (b) => (b?.code ? `<span class="chip ok" title="Total €${esc(b.total_eur ?? "?")} · recap ${esc(b.recap || "")}">${esc(b.code)}</span>` : '<span class="muted">—</span>');
@@ -44,7 +44,7 @@ function messageChip(m) {
     : ["warn", `${String(m.status || "sent").replace(/_/g, " ")} · awaiting delivery`];
   return `<span class="chip ${kind}" title="${esc(why)}">${channel} ${esc(label)}</span>${why && kind === "err" ? `<div class="muted" style="font-size:12px">${esc(why)}</div>` : ""}`;
 }
-const stat = (label, value, sub = "") => `<div class="stat"><div class="label">${label}</div><div class="value">${value}</div>${sub ? `<div class="sub">${sub}</div>` : ""}</div>`;
+const stat = (label, value, sub = "") => `<div class="stat"><div class="label">${esc(label)}</div><div class="value">${esc(value)}</div>${sub ? `<div class="sub">${esc(sub)}</div>` : ""}</div>`;
 
 
 // ============================================================
@@ -63,7 +63,7 @@ async function loadList() {
     const keep = uf.value;
     const byId = new Map(calls.map((c) => [c.user.id, c.user]));
     uf.innerHTML = '<option value="">All users</option>' +
-      [...byId.values()].sort((a, b) => a.name.localeCompare(b.name)).map((u) => `<option value="${u.id}">${esc(u.name)} (${esc(u.email)})</option>`).join("");
+      [...byId.values()].sort((a, b) => a.name.localeCompare(b.name)).map((u) => `<option value="${esc(u.id)}">${esc(u.name)} (${esc(u.email)})</option>`).join("");
     uf.value = keep;
   }
   renderList();
@@ -106,14 +106,14 @@ function renderList() {
     return;
   }
   $("calls").innerHTML = list.map((c) => `
-    <tr class="clickable" data-id="${c.id}" tabindex="0">
+    <tr class="clickable" data-id="${esc(c.id)}" tabindex="0">
       <td style="white-space:nowrap">${fmtWhen(c.startedAt)}</td>
       ${isAdmin ? `<td>${esc(c.user.name)}<div class="muted" style="font-size:12px">${esc(c.user.email)}</div></td>` : ""}
       <td>${esc(c.voice?.name || c.voice?.id || "—")}${c.receptionist ? `<div class="muted" style="font-size:12px">as ${esc(c.receptionist)}</div>` : ""}</td>
       <td>${esc(c.startLanguage || "—")}</td>
       <td class="num">${fmtDur(c.durationMs)}</td>
-      <td class="num">${c.guestTurns}</td>
-      <td class="num">${c.toolCalls}</td>
+      <td class="num">${esc(c.guestTurns)}</td>
+      <td class="num">${esc(c.toolCalls)}</td>
       <td class="num">${fmtMs(c.avgLatencyMs)}</td>
       <td>${bookingChip(c.booking)}</td>
       <td>${messageChip(c.message)}</td>
@@ -322,11 +322,11 @@ function renderLatency(c) {
 function renderTraffic(c) {
   const { audio, traffic } = c.stats;
   const rows = [
-    ["Guest audio sent", `${audio.inSeconds} s <span class="muted">· ${audio.inFrames} chunks · PCM16 ${audio.inputRate / 1000} kHz</span>`],
-    ["Assistant audio received", `${audio.outSeconds} s <span class="muted">· ${audio.outFrames} chunks · ${audio.outputRate / 1000} kHz</span>`],
-    ["Browser → Telnyx", `${traffic.up.frames} frames <span class="muted">· ${fmtBytes(traffic.up.bytes)}</span>`],
-    ["Telnyx → Browser", `${traffic.down.frames} frames <span class="muted">· ${fmtBytes(traffic.down.bytes)}</span>`],
-    ["Timeline events", `${c.stats.timelineEvents}${c.stats.droppedEvents ? ` <span class="chip warn">${c.stats.droppedEvents} not stored</span>` : ""}`],
+    ["Guest audio sent", `${esc(audio.inSeconds)} s <span class="muted">· ${esc(audio.inFrames)} chunks · PCM16 ${esc(audio.inputRate / 1000)} kHz</span>`],
+    ["Assistant audio received", `${esc(audio.outSeconds)} s <span class="muted">· ${esc(audio.outFrames)} chunks · ${esc(audio.outputRate / 1000)} kHz</span>`],
+    ["Browser → Telnyx", `${esc(traffic.up.frames)} frames <span class="muted">· ${fmtBytes(traffic.up.bytes)}</span>`],
+    ["Telnyx → Browser", `${esc(traffic.down.frames)} frames <span class="muted">· ${fmtBytes(traffic.down.bytes)}</span>`],
+    ["Timeline events", `${esc(c.stats.timelineEvents)}${c.stats.droppedEvents ? ` <span class="chip warn">${esc(c.stats.droppedEvents)} not stored</span>` : ""}`],
   ];
   $("dTraffic").innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
 }
@@ -361,7 +361,7 @@ function renderHttp(c) {
       <td class="mono">${fmtT(h.t)}</td>
       <td><strong>${esc(h.label)}</strong><div class="mono muted">${esc(h.method)} ${esc(h.url)}</div>
         ${h.detail ? `<details><summary class="muted" style="cursor:pointer;font-size:12px">details</summary>${json(h.detail)}</details>` : ""}</td>
-      <td class="num">${h.ok ? `<span class="chip ok">${h.status ?? "ok"}</span>` : `<span class="chip err">${h.status ?? "error"}</span>`}</td>
+      <td class="num">${h.ok ? `<span class="chip ok">${esc(h.status ?? "ok")}</span>` : `<span class="chip err">${esc(h.status ?? "error")}</span>`}</td>
       <td class="num">${fmtMs(h.ms)}</td>
     </tr>`).join("") : '<tr><td colspan="4" class="empty">No extra requests (voice already set, no recap e-mail).</td></tr>';
 }
@@ -374,7 +374,7 @@ function renderCounts(c) {
   $("dCounts").innerHTML = rows.length ? rows.map((r) => `
     <tr><td class="mono">${esc(r.type)}</td>
       <td>${DIR_CHIP[r.dir]}</td>
-      <td class="num">${r.n}</td></tr>`).join("") : '<tr><td colspan="3" class="empty">No events.</td></tr>';
+      <td class="num">${esc(r.n)}</td></tr>`).join("") : '<tr><td colspan="3" class="empty">No events.</td></tr>';
 }
 
 function renderErrors(c) {
@@ -454,7 +454,7 @@ $("downloadBtn").onclick = () => {
 $("deleteBtn").onclick = async () => {
   if (!confirm("Delete this call from the history?")) return;
   try {
-    await api("DELETE", `/api/calls/${current.id}`);
+    await api("DELETE", `/api/calls/${encodeURIComponent(current.id)}`);
     location.hash = "";
   } catch (err) { alert(err.message); }
 };

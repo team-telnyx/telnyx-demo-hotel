@@ -48,7 +48,7 @@ I18N.extend({
 
     "footer.claim": "Dieci hotel, sei città, una sola reception", "footer.all": "Tutti gli hotel",
     "footer.reception": "Reception", "footer.how": "Come funziona",
-    "footer.note": "Demo realizzata con Telnyx AI Assistants · Voci Telnyx Ultra in modalità espressiva. TelnyxHotel è una catena alberghiera immaginaria: hotel, prezzi e disponibilità sono inventati.",
+    "footer.note": "Demo realizzata con Telnyx AI Assistants · Voci Telnyx Ultra in modalità espressiva, più voci in inglese (India) ospitate da Telnyx. TelnyxHotel è una catena alberghiera immaginaria: hotel, prezzi e disponibilità sono inventati.",
 
     "widget.launcher": "Parla con la reception", "widget.subtitle": "Reception", "widget.minimise": "Riduci",
     "widget.live": "In linea con la reception",

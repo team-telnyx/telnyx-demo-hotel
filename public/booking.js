@@ -78,6 +78,7 @@
     if (v.errors.length) return { ok: false, errors: v.errors };
 
     const hotel = HOTELS[stay.hotel];
+    const checkIn = toISO(v.ci), checkOut = toISO(v.co); // " 2027-07-01" and "2027-07-01" are the same stay
     let season = 0;
     for (let i = 0; i < v.nights; i++) {
       season += seasonFactor(new Date(v.ci.getFullYear(), v.ci.getMonth(), v.ci.getDate() + i));
@@ -86,7 +87,7 @@
 
     const rooms = Object.entries(ROOMS).map(([id, r]) => {
       const perNight = Math.round((r.base * hotel.factor * season) / 5) * 5;
-      const soldOut = hash(`${stay.hotel}|${stay.check_in}|${stay.check_out}|${id}`) % 5 === 0;
+      const soldOut = hash(`${stay.hotel}|${checkIn}|${checkOut}|${id}`) % 5 === 0;
       const fits = v.guests <= r.max;
       return {
         room_type: id,
@@ -107,8 +108,8 @@
       ok: true,
       hotel: stay.hotel,
       hotel_name: hotel.name,
-      check_in: stay.check_in,
-      check_out: stay.check_out,
+      check_in: checkIn,
+      check_out: checkOut,
       nights: v.nights,
       guests: v.guests,
       rooms,
